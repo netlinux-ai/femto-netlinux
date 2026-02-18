@@ -1,0 +1,63 @@
+#!/busybox sh
+
+/busybox mkdir -p /bin /sbin /usr/bin /usr/sbin
+/busybox --install -s
+
+echo
+echo "============= Femto NetLinux 2026 (www.netlinux.org.uk) ============="
+echo "             Linux 6.19 / BusyBox 1.36.1 / x86_64"
+echo
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mount -t tmpfs tmpfs /tmp
+
+mdev -s
+
+echo "Starting networking..."
+
+if ifconfig eth0 up 2>/dev/null; then
+    udhcpc -i eth0 -s /usr/share/udhcpc/default.script -q
+fi
+
+mkdir -p /var/www/cgi-bin
+
+cat > /var/www/index.html << EOF
+<html>
+<head><title>Femto NetLinux 2026</title></head>
+<body style="text-align:center;background-color:#d1d8ff;color:#00007f">
+<h1>Femto NetLinux 2026</h1>
+<p>Linux $(uname -r) on $(uname -m)</p>
+<p><a href="http://www.netlinux.org.uk">NetLinux Home</a></p>
+<p><a href="/cgi-bin/env.sh">CGI Environment</a></p>
+</body></html>
+EOF
+
+cat > /var/www/cgi-bin/env.sh << EOF
+#!/bin/sh
+echo "Content-type: text/plain"
+echo
+echo "Femto NetLinux 2026"
+echo "==================="
+uname -a
+echo
+echo "Environment:"
+env
+echo
+echo "Memory:"
+cat /proc/meminfo | head -5
+EOF
+chmod +x /var/www/cgi-bin/env.sh
+
+httpd -h /var/www
+
+echo
+echo "Networking:"
+ifconfig -a 2>/dev/null | grep -A1 "^eth"
+echo
+echo "Web server running on port 80"
+echo "Type 'poweroff' to exit"
+echo
+
+exec setsid cttyhack sh

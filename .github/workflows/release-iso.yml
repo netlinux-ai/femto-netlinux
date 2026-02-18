@@ -37,6 +37,7 @@ jobs:
           cd "busybox-${BUSYBOX_VER}"
           make defconfig
           sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
+          sed -i 's/CONFIG_TC=y/# CONFIG_TC is not set/' .config
           make -j$(nproc)
           echo "busybox size: $(du -h busybox | cut -f1)"
 

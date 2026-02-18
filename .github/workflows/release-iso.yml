@@ -1,0 +1,78 @@
+name: Build ISO
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential bc bison flex libelf-dev libssl-dev \
+            genisoimage isolinux syslinux-utils cpio
+
+      - name: Build kernel bzImage
+        run: |
+          git clone --depth=1 https://github.com/netlinux-ai/linux.git kernel
+          cd kernel
+          make defconfig
+          make -j$(nproc) bzImage
+          echo "bzImage size: $(du -h arch/x86/boot/bzImage | cut -f1)"
+
+      - name: Build static BusyBox
+        run: |
+          BUSYBOX_VER=1.36.1
+          wget -q "https://busybox.net/downloads/busybox-${BUSYBOX_VER}.tar.bz2"
+          tar xf "busybox-${BUSYBOX_VER}.tar.bz2"
+          cd "busybox-${BUSYBOX_VER}"
+          make defconfig
+          sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
+          make -j$(nproc)
+          echo "busybox size: $(du -h busybox | cut -f1)"
+
+      - name: Build ISO
+        run: |
+          cd x86
+          bash build.sh \
+            "$GITHUB_WORKSPACE/kernel/arch/x86/boot/bzImage" \
+            "$GITHUB_WORKSPACE/busybox-1.36.1/busybox"
+          mv *.iso "$GITHUB_WORKSPACE/"
+
+      - name: Determine version
+        id: version
+        run: |
+          KVER=$(make -s -C kernel kernelversion)
+          REV=${{ github.run_number }}
+          ISO=$(ls *.iso)
+          echo "iso=${ISO}" >> "$GITHUB_OUTPUT"
+          echo "version=${KVER}-${REV}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${KVER}-${REV}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Femto NetLinux ${{ steps.version.outputs.version }}
+          body: |
+            Automated build from commit ${{ github.sha }}
+
+            Minimal bootable Linux x86_64 ISO with BusyBox, networking and httpd.
+
+            Boot with:
+            ```
+            qemu-system-x86_64 -cdrom ${{ steps.version.outputs.iso }} -m 512 -nographic -serial mon:stdio \
+                -netdev user,id=net0 -device virtio-net-pci,netdev=net0
+            ```
+          files: "*.iso"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
